@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EAI Innovations — Transactions • Real Estate • Gadgets</title>
+  <meta name="description" content="EAI Innovations: money exchange & transfer, real estate deals with land-size map, and second-hand gadgets — with secure login, 2FA, chat, calls, and WhatsApp." />
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <!-- Leaflet for map & drawing land area -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <!-- Turf.js for polygon area calculation -->
+  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+  <style>
+    :root{
+      --green:#138a36;        /* main brand green */
+      --green-2:#0d6b2b;      /* darker */
+      --green-3:#e9f7ee;      /* light bg */
+      --ink:#0d1b12;          /* text */
+      --muted:#6c7d70;        /* secondary text */
+      --panel:#ffffff;        /* cards */
+      --ring: rgba(19,138,54,.15);
+      --accent:#0bb37b;       /* action accent */
+      --danger:#b30b1a;
+      --gold:#f9cc00;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;}
+    body{
+      margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+      background:linear-gradient(180deg,var(--green-3),#f7fff9 60%);
+      overflow:hidden; /* critical: no page scroll */
+    }
+    /* App shell */
+    .app{display:grid; grid-template-rows:64px 1fr 64px; height:100vh;}
+    .nav{
+      position:relative; z-index:10; display:flex; align-items:center; justify-content:space-between;
+      padding:0 16px; background:linear-gradient(90deg,var(--green),var(--green-2)); color:#fff; box-shadow:0 2px 8px rgba(0,0,0,.15);
+    }
+    .brand{display:flex;align-items:center;gap:10px; font-weight:800; letter-spacing:.3px}
+    .brand .logo{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:#fff;color:var(--green);font-weight:900}
+    .nav .tabs{display:flex;gap:6px; align-items:center}
+    .tab{appearance:none;border:0;background:transparent;color:#fff;padding:10px 12px;border-radius:12px;font-weight:600;cursor:pointer}
+    .tab:hover{background:rgba(255,255,255,.12)}
+    .tab.active{background:#fff;color:var(--green-2); box-shadow:0 0 0 3px var(--ring)}
+    .nav .cta{display:flex;gap:8px;}
+    .btn{appearance:none;border:0;background:var(--accent);color:#fff;padding:10px 14px;border-radius:12px;cursor:pointer;font-weight:700;box-shadow:0 6px 16px rgba(11,179,123,.25);}
+    .btn:hover{filter:brightness(.95)}
+    .btn.secondary{background:rgba(255,255,255,.18); box-shadow:none}
+    .btn.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.6)}
+
+    /* Viewport: we slider between full-screen panels */
+    .viewport{position:relative; overflow:hidden}
+    .slides{height:100%; width:600%; display:flex; transition:transform .6s cubic-bezier(.2,.7,.2,1);}
+    section.panel{width:100%; height:calc(100vh - 128px); padding:18px; display:grid; grid-template-rows:auto 1fr; gap:16px}
+    .panel h2{margin:0; font-size:28px}
+    .grid{display:grid; gap:14px}
+    .grid.cols-3{grid-template-columns:repeat(3,1fr)}
+    .grid.cols-2{grid-template-columns:repeat(2,1fr)}
+    .grid.cols-4{grid-template-columns:repeat(4,1fr)}
+    @media (max-width:1100px){.grid.cols-4{grid-template-columns:repeat(2,1fr)}.grid.cols-3{grid-template-columns:repeat(2,1fr)}}
+    @media (max-width:800px){.grid.cols-3,.grid.cols-2,.grid.cols-4{grid-template-columns:1fr}}
+
+    .card{background:var(--panel); border-radius:18px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.06); border:1px solid rgba(13,27,18,.06)}
+    .card:hover{box-shadow:0 14px 36px rgba(0,0,0,.08)}
+    .card h3{margin:0 0 8px}
+    .muted{color:var(--muted)}
+    .kpi{display:flex; gap:12px; align-items:center}
+    .kpi .icon{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--green-3)}
+
+    .hero{display:grid; grid-template-columns:1.2fr .8fr; gap:16px}
+    .hero .big{min-height:220px; background:linear-gradient(180deg,#fff,#f1fbf4); border-radius:18px; padding:18px; display:grid; align-content:space-between}
+    .hero .big .title{font-size:34px; font-weight:800}
+
+    .ads{display:grid; grid-template-columns:repeat(4,1fr); gap:12px}
+    .ad{background:linear-gradient(135deg,#fff 0%, #ebffe8 100%); border:1px dashed #bfe6c7; border-radius:16px; padding:12px; min-height:90px; display:grid; place-items:center; text-align:center}
+
+    /* Real estate map */
+    #map{width:100%; height:100%; border-radius:18px; overflow:hidden}
+    .map-tools{position:absolute; right:16px; top:86px; z-index:5; display:grid; gap:8px}
+    .tool{background:#fff;border:1px solid rgba(13,27,18,.1);padding:8px 10px;border-radius:12px;cursor:pointer; font-weight:700}
+
+    /* Marketplace items */
+    .item{display:grid; grid-template-rows:140px auto auto; gap:10px}
+    .thumb{border-radius:14px; background:#e7f7ec; overflow:hidden}
+    .thumb img{width:100%; height:100%; object-fit:cover; display:block}
+    .price{font-weight:800; color:var(--green-2)}
+
+    /* Auth & modals */
+    dialog{border:0; border-radius:18px; padding:0; box-shadow:0 24px 64px rgba(0,0,0,.25)}
+    .modal{padding:18px; min-width:320px; max-width:92vw}
+    .field{display:grid; gap:6px; margin:10px 0}
+    input,select,textarea{padding:12px 12px; border-radius:12px; border:1px solid rgba(13,27,18,.15); outline:0}
+    input:focus{border-color:var(--green); box-shadow:0 0 0 4px var(--ring)}
+    .row{display:flex; gap:10px; align-items:center}
+
+    /* Footer */
+    .footer{display:flex; align-items:center; justify-content:space-between; padding:0 16px; background:#0c2917; color:#e6fff0}
+    .footer small{opacity:.9}
+
+    /* No-scroll hardening: block wheel & touch by default */
+    .hard-noscroll{position:fixed; inset:64px 0 64px; overflow:hidden}
+
+    /* Security banner */
+    .sec-banner{position:fixed; left:16px; bottom:80px; background:#fff; border:1px solid rgba(13,27,18,.12); padding:10px 12px; border-radius:12px; display:flex; gap:8px; align-items:center}
+
+    /* Toast */
+    .toast{position:fixed; right:16px; bottom:88px; background:#fff; border:1px solid rgba(13,27,18,.12); padding:12px 14px; border-radius:12px; display:none}
+
+    /* Decoy screen */
+    .decoy{position:fixed; inset:0; background:#020; color:#bfffd3; display:none; z-index:9999; align-items:center; justify-content:center; text-align:center; padding:24px}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- NAV -->
+    <header class="nav">
+      <div class="brand">
+        <div class="logo">EAI</div>
+        <div>EAI Innovations</div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-goto="0">Home</button>
+        <button class="tab" data-goto="1">Transactions</button>
+        <button class="tab" data-goto="2">Real Estate</button>
+        <button class="tab" data-goto="3">Gadgets</button>
+        <button class="tab" data-goto="4">Agents</button>
+        <button class="tab" data-goto="5">Account</button>
+      </div>
+      <div class="cta">
+        <button class="btn secondary" id="btnLogin">Login</button>
+        <button class="btn" id="btnCheckout">Pay</button>
+      </div>
+    </header>
+
+    <!-- VIEWPORT (no native scroll) -->
+    <main class="viewport hard-noscroll">
+      <div class="slides" id="slides">
+        <!-- HOME -->
+        <section class="panel" aria-label="Home">
+          <div class="hero">
+            <div class="big card">
+              <div class="title">Secure Money • Smart Property • Trusted Gadgets</div>
+              <div class="muted">Green, friendly and extremely reactive — navigate with the tabs above. Page scrolling is blocked by design.</div>
+              <div class="row">
+                <a class="btn" href="https://wa.me/2348038689423" target="_blank" rel="noopener">Chat on WhatsApp</a>
+                <button class="btn ghost" id="btnCall">Start Call</button>
+                <button class="btn ghost" id="btnShareLoc">Share My Location</button>
+              </div>
+            </div>
+            <div class="grid cols-1">
+              <div class="card kpi"><div class="icon">💸</div><div><strong>NGN • USD • EUR</strong><div class="muted">Fast exchange with fee estimator</div></div></div>
+              <div class="card kpi"><div class="icon">🗺️</div><div><strong>Draw land on map</strong><div class="muted">Instant area in m² / acres</div></div></div>
+              <div class="card kpi"><div class="icon">🔐</div><div><strong>Login + 2FA</strong><div class="muted">Client demo, backend-ready hooks</div></div></div>
+            </div>
+          </div>
+
+          <div class="ads" id="ads">
+            <div class="ad">Advert slot — Your brand here</div>
+            <div class="ad">Featured partner</div>
+            <div class="ad">Promoted listing</div>
+            <div class="ad">Sponsored gadget</div>
+          </div>
+        </section>
+
+        <!-- TRANSACTIONS -->
+        <section class="panel" aria-label="Transactions">
+          <h2>Money Transactions & Exchange</h2>
+          <div class="grid cols-2">
+            <div class="card">
+              <h3>Send Money</h3>
+              <div class="field"><label>From</label><select id="fromCur"><option>NGN</option><option>USD</option><option>EUR</option></select></div>
+              <div class="field"><label>To</label><select id="toCur"><option>USD</option><option>NGN</option><option>EUR</option></select></div>
+              <div class="field"><label>Amount</label><input id="amt" type="number" min="0" placeholder="0.00"/></div>
+              <div class="muted" id="fxRate">Rate: —</div>
+              <div class="row"><button class="btn" id="btnQuote">Get Quote</button><button class="btn secondary" id="btnSend">Send</button></div>
+              <div id="quote" class="muted" style="margin-top:8px"></div>
+            </div>
+            <div class="card">
+              <h3>Bill & Card Payment (Demo)</h3>
+              <div class="field"><label>Card Number</label><input id="card" inputmode="numeric" placeholder="4242 4242 4242 4242" maxlength="19"></div>
+              <div class="row">
+                <div class="field" style="flex:1"><label>Expiry (MM/YY)</label><input id="exp" placeholder="12/29" maxlength="5"></div>
+                <div class="field" style="flex:1"><label>CVV</label><input id="cvv" inputmode="numeric" placeholder="123" maxlength="4"></div>
+              </div>
+              <div class="field"><label>Amount (NGN)</label><input id="payAmt" type="number" min="0" placeholder="5000"></div>
+              <div class="field"><label>2FA Code</label><div class="row"><input id="otp" placeholder="Enter OTP" style="flex:1"><button class="btn secondary" id="btnOTP">Send OTP</button></div></div>
+              <button class="btn" id="btnPayNow">Pay Now</button>
+              <div class="muted" style="margin-top:8px">This is a secure demo. Connect a real processor on the backend (Flutterwave/Paystack/Stripe) before going live.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- REAL ESTATE -->
+        <section class="panel" aria-label="Real Estate">
+          <h2>Real Estate — Draw land to measure area</h2>
+          <div class="grid cols-2" style="grid-template-columns:1.2fr .8fr">
+            <div class="card" style="position:relative">
+              <div class="map-tools">
+                <button class="tool" id="toolPoly">✏️ Draw</button>
+                <button class="tool" id="toolClear">🧹 Clear</button>
+              </div>
+              <div id="map"></div>
+            </div>
+            <div class="grid cols-1">
+              <div class="card">
+                <h3>Listing • 50 x 100ft (sample)</h3>
+                <div class="muted">Choose a plot on the map and draw its outline to estimate area. Share your location with the agent for a site visit.</div>
+                <div class="field"><label>Property Title</label><input placeholder="e.g., 3-bed Terrace, Lekki"></div>
+                <div class="row">
+                  <button class="btn" id="btnShareMap">Copy Map Link</button>
+                  <a class="btn secondary" href="https://wa.me/2348038689423" target="_blank">Message Agent on WhatsApp</a>
+                </div>
+                <div id="areaOut" style="margin-top:10px; font-weight:700"></div>
+              </div>
+              <div class="card">
+                <h3>Advertised Companies & Products</h3>
+                <div class="ads">
+                  <div class="ad">Mortgage Partner</div>
+                  <div class="ad">Title & Surveyor</div>
+                  <div class="ad">Construction</div>
+                  <div class="ad">Insurance</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- GADGETS -->
+        <section class="panel" aria-label="Gadgets">
+          <h2>Second‑hand Gadgets Marketplace</h2>
+          <div class="grid cols-4" id="gGrid"></div>
+        </section>
+
+        <!-- AGENTS -->
+        <section class="panel" aria-label="Agents">
+          <h2>Live Chat & Calls</h2>
+          <div class="grid cols-2">
+            <div class="card">
+              <h3>Live Chat (Demo)</h3>
+              <div id="chatLog" style="height:240px; overflow:auto; border:1px solid rgba(13,27,18,.12); border-radius:12px; padding:10px; background:#fbfffc"></div>
+              <div class="row" style="margin-top:8px">
+                <input id="chatMsg" placeholder="Type message to agent…" style="flex:1">
+                <button class="btn" id="btnChatSend">Send</button>
+              </div>
+              <div class="muted" style="margin-top:6px">Connect this to your backend via WebSocket (Socket.IO) for real conversations.</div>
+            </div>
+            <div class="card">
+              <h3>Online Call (Preview)</h3>
+              <video id="vid" autoplay playsinline muted style="width:100%; border-radius:12px; background:#000; height:240px"></video>
+              <div class="row" style="margin-top:8px">
+                <button class="btn" id="btnMic">Enable Mic/Camera</button>
+                <button class="btn secondary" id="btnStop">Stop</button>
+              </div>
+              <div class="muted" style="margin-top:6px">For remote calls, add a signaling server (WebRTC) on your backend.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ACCOUNT -->
+        <section class="panel" aria-label="Account">
+          <h2>Account & Security</h2>
+          <div class="grid cols-2">
+            <div class="card">
+              <h3>Login / Register</h3>
+              <div class="field"><label>Email</label><input id="authEmail" placeholder="you@example.com"></div>
+              <div class="field"><label>Password</label><input id="authPass" type="password" placeholder="••••••••"></div>
+              <div class="row"><button class="btn" id="btnRegister">Register</button><button class="btn secondary" id="btnSignIn">Sign In</button></div>
+              <div class="field"><label>2FA Code</label><div class="row"><input id="authOTP" placeholder="Enter 2FA"><button class="btn secondary" id="btnAuthOTP">Send 2FA</button></div></div>
+              <div id="authOut" class="muted" style="margin-top:6px"></div>
+            </div>
+            <div class="card">
+              <h3>Security Center</h3>
+              <ul class="muted">
+                <li>Inspector access requires security code: <strong>08038689423</strong>.</li>
+                <li>Suspicious actions redirect to a decoy screen and log IP (client-side approximation). Real IP logging must happen on your server.</li>
+                <li>Right‑click and common dev shortcuts are blocked here for deterrence (not bullet‑proof).</li>
+                <li>All real anti‑abuse, KYC, and risk checks must be implemented on the backend.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="footer">
+      <small>© <span id="yr"></span> EAI Innovations — Secure • Smart • Connected</small>
+      <div class="row">
+        <a class="btn secondary" href="#" id="openPolicy">Privacy</a>
+        <a class="btn secondary" href="#" id="openTerms">Terms</a>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modals -->
+  <dialog id="loginModal"><div class="modal">
+    <h3 style="margin:0 0 6px">Quick Login</h3>
+    <div class="field"><label>Email</label><input id="mEmail" placeholder="you@example.com"></div>
+    <div class="field"><label>Password</label><input id="mPass" type="password" placeholder="••••••••"></div>
+    <div class="row"><button class="btn" id="mSignIn">Sign In</button><button class="btn secondary" onclick="loginModal.close()">Close</button></div>
+    <div id="mOut" class="muted" style="margin-top:6px"></div>
+  </div></dialog>
+
+  <dialog id="policy"><div class="modal"><h3>Privacy</h3><p class="muted">Demo site. Do not enter real card data. Replace with live processor on backend (Paystack/Flutterwave/Stripe).</p><div class="row"><button class="btn" onclick="policy.close()">Close</button></div></div></dialog>
+  <dialog id="terms"><div class="modal"><h3>Terms</h3><p class="muted">Anti‑abuse features here are front‑end deterrents only. Real security requires server‑side validation, logging, and compliance.</p><div class="row"><button class="btn" onclick="terms.close()">Close</button></div></div></dialog>
+
+  <!-- Security / Inspector banner -->
+  <div class="sec-banner" id="secBanner" hidden>🔒 Inspector locked. Press <strong>Ctrl+Shift+I</strong> → enter code.</div>
+  <div class="toast" id="toast"></div>
+  <div class="decoy" id="decoy"><div>
+    <h2>System Maintenance</h2>
+    <p>We are verifying your session. Please hold while diagnostics run…</p>
+    <p class="muted">(This is a harmless decoy screen used as a deterrent.)</p>
+  </div></div>
+
+  <script>
+    // ====== State & utilities ======
+    const slides = document.getElementById('slides');
+    const tabs = document.querySelectorAll('.tab');
+    const toast = (msg)=>{const t=document.getElementById('toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',2200)}
+    const goto = (i)=>{slides.style.transform = `translateX(-${i*100}%)`; tabs.forEach(t=>t.classList.remove('active')); tabs[i].classList.add('active')}
+    tabs.forEach(t=>t.addEventListener('click',()=>goto(+t.dataset.goto)))
+
+    // Prevent native scroll; allow focus/inputs to work
+    ['wheel','touchmove','keydown'].forEach(evt=>{
+      window.addEventListener(evt,(e)=>{
+        if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
+        if(evt==='keydown'){
+          const keys=['ArrowDown','ArrowUp','PageDown','PageUp','Space','Home','End'];
+          if(!keys.includes(e.key)) return; 
+        }
+        e.preventDefault();
+      },{passive:false})
+    })
+
+    // Year
+    document.getElementById('yr').textContent = new Date().getFullYear();
+
+    // Footer modals
+    openPolicy.onclick = ()=>policy.showModal();
+    openTerms.onclick  = ()=>terms.showModal();
+
+    // ====== Login / Register (client demo) ======
+    const emailRE=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+    function hash(str){ // tiny demo hash (not cryptographically secure). Replace with real hashing on server.
+      let h=0; for(let i=0;i<str.length;i++){h=(h<<5)-h+str.charCodeAt(i)|0} return 'h'+Math.abs(h)
+    }
+    function saveUser(email,pass){ localStorage.setItem('eaiUser:'+email, JSON.stringify({email, pass:hash(pass)})) }
+    function getUser(email){ const x=localStorage.getItem('eaiUser:'+email); return x?JSON.parse(x):null }
+    function saveSession(email){ localStorage.setItem('eaiSession',email) }
+    function out(msg,id='authOut'){ document.getElementById(id).textContent=msg }
+
+    btnRegister.onclick = ()=>{
+      const e=authEmail.value.trim(), p=authPass.value;
+      if(!emailRE.test(e)) return out('Enter a valid email.');
+      if(p.length<6) return out('Use a stronger password (6+).');
+      saveUser(e,p); out('Registered. Click “Send 2FA” to receive code (demo).')
+    }
+    let authOTPCode='';
+    btnAuthOTP.onclick = ()=>{authOTPCode=(''+Math.floor(100000+Math.random()*900000)); out('2FA code sent (demo): '+authOTPCode)}
+    btnSignIn.onclick = ()=>{
+      const e=authEmail.value.trim(), p=authPass.value;
+      const u=getUser(e); if(!u) return out('No account. Register first.');
+      if(u.pass!==hash(p)) return out('Incorrect password.');
+      if(authOTP.value.trim()!==authOTPCode) return out('Enter correct 2FA code.');
+      saveSession(e); out('Signed in. Welcome!')
+    }
+
+    // Quick login modal (same session)
+    btnLogin.onclick = ()=>loginModal.showModal();
+    mSignIn.onclick  = ()=>{ const e=mEmail.value.trim(); const u=getUser(e); if(!u) {mOut.textContent='Register on Account tab first.'; return} saveSession(e); mOut.textContent='Signed in.' }
+
+    // ====== Transactions ======
+    const fxRates={ // sample static demo rates; replace via backend fetch
+      'NGN-USD': 0.0012, 'USD-NGN': 820,
+      'NGN-EUR': 0.0010, 'EUR-NGN': 900,
+      'USD-EUR': 0.92,   'EUR-USD': 1.08
+    }
+    btnQuote.onclick = ()=>{
+      const k = `${fromCur.value}-${toCur.value}`;
+      const amt = +amt.value || 0;
+      const rate = fxRates[k];
+      if(!rate) { fxRate.textContent='Rate: —'; quote.textContent='Unsupported pair in demo.'; return }
+      const fee = Math.max(150, amt*0.01);
+      const recv = amt*rate - fee*rate*0.002; // symbolic conversion of fee
+      fxRate.textContent = `Rate: ${rate}`;
+      quote.textContent = `Recipient receives ≈ ${recv.toFixed(2)} ${toCur.value} (fee NGN ${fee.toFixed(2)} equiv.)`;
+    }
+    btnSend.onclick = ()=>{ toast('Transfer submitted (demo). Connect backend to process.') }
+
+    // Card pay demo with Luhn + OTP
+    function luhn(num){ num=num.replace(/\D/g,''); let sum=0; let alt=false; for(let i=num.length-1;i>=0;i--){let n=+num[i]; if(alt){n*=2; if(n>9)n-=9} sum+=n; alt=!alt} return sum%10===0 }
+    btnOTP.onclick = ()=>{ window.payOTP=(''+Math.floor(100000+Math.random()*900000)); toast('OTP sent (demo): '+window.payOTP) }
+    btnPayNow.onclick = ()=>{
+      const n=card.value, e=exp.value, c=cvv.value, a=+payAmt.value, o=otp.value;
+      if(!luhn(n)) return toast('Invalid card number (demo)');
+      if(!/^(0[1-9]|1[0-2])\/(\d{2})$/.test(e)) return toast('Invalid expiry');
+      if(!/^\d{3,4}$/.test(c)) return toast('Invalid CVV');
+      if(!(a>0)) return toast('Enter amount');
+      if(o!==window.payOTP) return toast('Invalid OTP');
+      toast('Payment authorized (demo). Hook to processor on server.')
+    }
+
+    // ====== Real Estate Map + Area ======
+    const map = L.map('map', { zoomControl:true, attributionControl:false }).setView([6.5244, 3.3792], 12); // Lagos
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+    let drawing=false, poly=[]; let layer=null;
+    function updateArea(){
+      if(poly.length<3){ areaOut.textContent='Draw a closed shape to get area.'; return }
+      const coords = poly.map(p=>[p.lng,p.lat]); coords.push([poly[0].lng,poly[0].lat]);
+      const area = turf.area(turf.polygon([[...coords]])); // in m²
+      const acres = area / 4046.85642; const sqm = area;
+      areaOut.textContent = `Area ≈ ${sqm.toFixed(2)} m² (${acres.toFixed(2)} acres)`;
+    }
+    function refreshLayer(){ if(layer) map.removeLayer(layer); if(poly.length){ layer=L.polygon(poly,{color:'#138a36'}).addTo(map) } }
+    map.on('click',(e)=>{ if(!drawing) return; poly.push(e.latlng); refreshLayer(); updateArea() })
+    document.getElementById('toolPoly').onclick=()=>{ drawing=!drawing; toast(drawing? 'Drawing: tap map to add points, click first point to close.':'Drawing stopped') }
+    document.getElementById('toolClear').onclick=()=>{ drawing=false; poly=[]; refreshLayer(); updateArea() }
+    map.on('mousemove',(e)=>{ if(drawing && poly.length){ const last=poly[0]; const dist=e.latlng.distanceTo(last); if(dist<12){ map.getContainer().style.cursor='alias' } else { map.getContainer().style.cursor='crosshair' } })
+    map.on('click',(e)=>{ if(drawing && poly.length>2){ const first=poly[0]; if(e.latlng.distanceTo(first)<12){ drawing=false; toast('Shape closed'); updateArea() } } })
+
+    // Share map link (center + zoom)
+    btnShareMap.onclick=()=>{ const c=map.getCenter(); const z=map.getZoom(); const link=`https://www.openstreetmap.org/#map=${z}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}`; navigator.clipboard.writeText(link); toast('Map link copied') }
+
+    // ====== Gadgets grid ======
+    const sample = [
+      {t:'iPhone 12', p:'145,000', img:'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9'},
+      {t:'Samsung S21', p:'120,000', img:'https://images.unsplash.com/photo-1512496015851-a90fb38ba796'},
+      {t:'HP Laptop', p:'260,000', img:'https://images.unsplash.com/photo-1517336714731-489689fd1ca8'},
+      {t:'iPad 9th Gen', p:'170,000', img:'https://images.unsplash.com/photo-1542751371-adc38448a05e'},
+      {t:'AirPods Pro', p:'75,000', img:'https://images.unsplash.com/photo-1585386959984-a415522316d1'},
+      {t:'PlayStation 4', p:'140,000', img:'https://images.unsplash.com/photo-1585079542156-2755d9c8aff1'},
+      {t:'Canon EOS', p:'210,000', img:'https://images.unsplash.com/photo-1502989642968-94fbdc9eace4'},
+      {t:'Tecno Spark', p:'55,000', img:'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5'}
+    ]
+    const gGrid=document.getElementById('gGrid');
+    gGrid.innerHTML = sample.map(s=>`<div class="card item"><div class="thumb"><img src="${s.img}" alt="${s.t}"></div><div><strong>${s.t}</strong><div class="muted">Used • Good</div></div><div class="price">NGN ${s.p}</div><button class="btn">Add to Cart</button></div>`).join('')
+
+    // ====== Chat & Calls ======
+    btnChatSend.onclick = ()=>{ const v=chatMsg.value.trim(); if(!v) return; const time=new Date().toLocaleTimeString(); chatLog.innerHTML += `<div><strong>You</strong> [${time}]: ${v}</div>`; chatMsg.value=''; chatLog.scrollTop=chatLog.scrollHeight; setTimeout(()=>{ chatLog.innerHTML += `<div><strong>Agent</strong>: Thanks for reaching out! We will respond shortly.</div>`; chatLog.scrollTop=chatLog.scrollHeight },700) }
+    let stream=null; btnMic.onclick=async()=>{ try{ stream = await navigator.mediaDevices.getUserMedia({video:true,audio:true}); vid.srcObject=stream; toast('Preview started') }catch(e){ toast('Camera/Mic blocked') } }
+    btnStop.onclick=()=>{ if(stream){ stream.getTracks().forEach(t=>t.stop()); vid.srcObject=null; toast('Stopped') } }
+    btnCall.onclick=()=>goto(4)
+
+    // Share my location
+    btnShareLoc.onclick=()=>{
+      if(!navigator.geolocation) return toast('Geolocation not supported');
+      navigator.geolocation.getCurrentPosition((pos)=>{
+        const {latitude, longitude} = pos.coords;
+        const link = `https://maps.google.com/?q=${latitude},${longitude}`;
+        navigator.clipboard.writeText(link); toast('Location link copied');
+      },()=>toast('Permission denied'))
+    }
+
+    // ====== Security deterrents (no malware) ======
+    const INSPECT_CODE = '08038689423';
+    // Right‑click context menu
+    window.addEventListener('contextmenu', e=>{ e.preventDefault(); document.getElementById('secBanner').hidden=false })
+    // Common dev shortcuts
+    window.addEventListener('keydown', (e)=>{
+      if((e.ctrlKey && e.shiftKey && (e.key==='I'||e.key==='J'||e.key==='C')) || e.key==='F12'){
+        e.preventDefault(); const code=prompt('Security check — enter code to continue:');
+        if(code!==INSPECT_CODE){ triggerDecoy('Inspector blocked'); }
+      }
+    })
+    // Simple devtools heuristic
+    let open=false; setInterval(()=>{ const w=window.outerWidth-window.innerWidth; const h=window.outerHeight-window.innerHeight; if(w>160||h>160){ if(!open){ open=true; const code=prompt('Security check — enter code to continue:'); if(code!==INSPECT_CODE) triggerDecoy('Inspector blocked') } } else { open=false } },800)
+    function triggerDecoy(msg){ console.warn(msg); document.getElementById('decoy').style.display='flex'; setTimeout(()=>{ location.hash='#session-reviewed' },2000) }
+
+    // Client IP note (cannot get reliably from browser alone). Show placeholder and instruct backend.
+    fetch('https://api.ipify.org?format=json').then(r=>r.json()).then(ip=>{ console.log('Client public IP (approx):', ip.ip) }).catch(()=>{})
+
+    // ====== Navigation defaults ======
+    goto(0);
+  </script>
+</body>
+</html>
